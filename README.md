@@ -1,26 +1,41 @@
-# ⚡ Real-Time Event-Driven CDC Dashboard
+# event-driven-cdc-pipeline
 
-[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://event-driven-cdc-pipeline-l9eruccmhgzpvsl5fnabh4.streamlit.app/)
+My first change data capture (CDC) setup: PostgreSQL changes are captured by Debezium through logical replication and published to Kafka. [realtime-cdc-lakehouse](https://github.com/tutarzeliha-ctrl/realtime-cdc-lakehouse) builds on it with a transactional consumer, tests, dbt models and monitoring.
 
-> **Note:** The live dashboard on Streamlit Cloud requires the local streaming infrastructure (PostgreSQL CDC, Kafka, Debezium) running on `localhost`. Please follow the setup instructions below to run the complete pipeline locally.
-
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
-![Apache Kafka](https://img.shields.io/badge/Apache_Kafka-231F20?style=for-the-badge&logo=apache-kafka&logoColor=white)
-![Debezium](https://img.shields.io/badge/Debezium-FF4F00?style=for-the-badge&logo=debezium&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![Python](https://img.shields.io/badge/Python_3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
-
-An enterprise-grade real-time Change Data Capture (CDC) and event-driven streaming architecture built with PostgreSQL, Debezium, Apache Kafka, and Streamlit.
-
----
-
-## 🏗️ Architecture Overview
+## What it does
 
 ```text
-PostgreSQL (WAL / cedb) ──Logical Replication──> Debezium Connect ──JSON Stream──> Apache Kafka ──Real-time Polling──> Streamlit Dashboard
-🛠️ Tech Stack & Project StructureDatabase: PostgreSQL (cedb) configured with logical replication (wal_level=logical)Change Data Capture: Debezium ConnectEvent Broker: Apache Kafka & ZookeeperFrontend / Visualization: Streamlit (Real-time live monitoring dashboard)Scripts & Orchestration: producer.py, consumer.py, docker-compose.yml🚀 Key FeaturesLog-Based CDC: Zero-impact real-time data capture directly from PostgreSQL Write-Ahead Logs (WAL) without querying operational tables.Event-Driven Streaming: Low-latency event streaming via Apache Kafka brokers and Debezium connectors.Live Operational Dashboard: Real-time visualization tracking incoming transactional changes with sub-second latency (<1sec Latency).⚙️ Overcoming Engineering ChallengesBuilding reliable distributed CDC pipelines involves complex synchronization and configuration hurdles. Here is how key infrastructure challenges were addressed:StageChallengeSolution1. Database WAL ConfigurationEnabling logical replication on PostgreSQL without breaking existing transactional constraints.Configured wal_level=logical and established dedicated publication/replication slots for Debezium.2. Connector SynchronizationManaging asynchronous JSON event parsing and REST API connector registration timing.Implemented robust connector configuration files (connector-config.json) and automated startup health checks.3. Stream VisualizationBridging high-throughput Kafka streaming events with real-time UI polling states.Optimized Streamlit state management and polling loops to render live database mutations instantly.🔧 Getting StartedStart Infrastructure:Bashdocker-compose up -d
-Initialize Database Table:Bashdocker exec -it cdc_postgres psql -U postgres -d cedb -c "CREATE TABLE IF NOT EXISTS customers (id SERIAL PRIMARY KEY, first_name VARCHAR(50), last_name VARCHAR(50), email VARCHAR(100));"
-Run the Streamlit Dashboard:Bashstreamlit run app.py
-Simulate Live Data Feed:Bashpython producer.py
-Created by Zeliha Tutar
+producer.py ──INSERT──> PostgreSQL (wal_level=logical)
+                              │ Debezium (pgoutput)
+                              ▼
+                        Kafka topic postgres_cedb.public.customers ──> consumer.py (prints each event)
+
+app.py (Streamlit) ──polls PostgreSQL directly──> customers table
+```
+
+- `docker-compose.yml`: PostgreSQL 15 with logical replication, Zookeeper, Kafka, Debezium Connect 2.4.
+- `connector-config.json`: Debezium PostgreSQL connector for `public.customers`.
+- `producer.py`: inserts 10 fake customers every 2 seconds.
+- `consumer.py`: reads the Debezium topic and prints each change with its type (insert, update, delete).
+- `app.py`: Streamlit page that lists new rows. It reads the `customers` table in PostgreSQL by increasing `id`; it does not read Kafka.
+
+## Run (Windows PowerShell)
+
+```powershell
+docker compose up -d
+docker exec -it cdc_postgres psql -U postgres -d cedb -c "CREATE TABLE IF NOT EXISTS customers (id SERIAL PRIMARY KEY, first_name VARCHAR(50), last_name VARCHAR(50), email VARCHAR(100));"
+Invoke-RestMethod -Method Post -Uri http://localhost:8083/connectors -ContentType "application/json" -InFile connector-config.json
+python -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python consumer.py      # terminal 1: prints Debezium events
+python producer.py      # terminal 2: writes rows
+```
+
+`app.py` reads its connection string from Streamlit secrets (`url`). Locally, create `.streamlit/secrets.toml` with `url = "postgresql://postgres:postgres@localhost:5432/cedb"` (not committed), then run `streamlit run app.py`.
+
+## Limits
+
+- The dashboard reads PostgreSQL, not the Kafka stream, so it shows inserts only, not updates or deletes.
+- The hosted Streamlit page has no database behind it; it shows how to run the demo locally.
+- No tests, no offset handling beyond Kafka's auto-commit, and latency was not measured.
+- One broker, one connector, local Docker only, synthetic data.

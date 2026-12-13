@@ -17,9 +17,13 @@ try:
     conn.autocommit = True
     cursor = conn.cursor()
     db_connected = True
-except Exception as e:
+except Exception:
     db_connected = False
-    st.error(f"DB Connection Error: {e}")
+    st.info(
+        "No database is connected to this hosted page. The demo runs locally: "
+        "start the Docker stack and producer.py as described in the README, "
+        "then run `streamlit run app.py`."
+    )
 
 # Fetch new records FIRST so metrics and feed sync instantly
 if db_connected:
@@ -43,7 +47,7 @@ if db_connected:
 # Metrics layout
 col1, col2, col3 = st.columns(3)
 col1.metric("Total Events", len(st.session_state.events))
-col2.metric("Status", "Connected (DB)" if db_connected else "Waiting DB")
+col2.metric("Status", "Connected (DB)" if db_connected else "No database")
 col3.metric("Table", "public.customers")
 
 st.markdown("---")
